@@ -36,9 +36,9 @@ class SelfRegistrationForm(forms.Form):
     full_name = forms.CharField(label="Nom complet", max_length=150)
     email = forms.EmailField(label="E-mail")
     phone = forms.CharField(
-        label="Téléphone (Mobile Money)",
+        label="Téléphone",
         max_length=20,
-        help_text="Numéro utilisé pour le paiement KkiaPay, ex. +229…",
+        help_text="Numéro de téléphone avec indicatif, ex. +229…",
     )
     level = forms.ChoiceField(label="Votre niveau d'anglais", choices=LEVEL_CHOICES)
     plan = forms.ModelChoiceField(

@@ -75,7 +75,7 @@
         <td>{{ p.created_at|date:"d/m/Y H:i" }}</td>
         <td>{{ p.tranche_index }}</td>
         <td>{{ p.amount }} {{ p.currency }}</td>
-        <td>{{ p.provider }}</td>
+        <td>{{ p.get_provider_display }}</td>
         <td>
           {% if p.status == "success" %}
             <span class="admin-badge admin-badge-paid">Confirmé</span>

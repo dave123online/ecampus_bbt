@@ -11,5 +11,5 @@ def home_redirect(request):
 
 
 def healthz(request):
-    """Health check Render (exempté de la redirection HTTPS, sans accès DB)."""
+    """Health check (exempté de la redirection HTTPS, sans accès DB)."""
     return HttpResponse("ok", content_type="text/plain")

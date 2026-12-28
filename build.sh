@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Build Render : dépendances + fichiers statiques.
-# Les migrations tournent dans preDeployCommand (render.yaml), avec accès DB.
+# Build : dépendances + fichiers statiques.
+# Les migrations tournent au démarrage du service web.
 set -o errexit
 
 pip install --upgrade pip

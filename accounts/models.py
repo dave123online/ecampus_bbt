@@ -37,7 +37,7 @@ class CustomUser(AbstractUser):
     )
     phone_number = models.CharField(
         max_length=20, blank=True,
-        help_text="Numéro Mobile Money (auto-inscrits, pour KkiaPay).",
+        help_text="Numéro de téléphone de l'étudiant.",
     )
 
     def is_student(self):

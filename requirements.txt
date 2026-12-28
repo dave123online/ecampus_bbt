@@ -7,5 +7,5 @@ psycopg2-binary>=2.9
 gunicorn>=22.0
 whitenoise>=6.6
 
-# HTTP calls to payment providers (Flutterwave / KkiaPay APIs)
+# HTTP calls to FedaPay and legacy payment provider APIs
 requests>=2.31

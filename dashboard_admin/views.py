@@ -6,10 +6,12 @@ from django.db.models import Count, Sum
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
+from django.views.decorators.http import require_POST
 
 from accounts.models import CustomUser
 from courses.models import Notion
 from payments.models import Enrollment, Payment, PaymentPlan
+from payments.services import mark_payment_failed, mark_payment_success
 from progress.models import StudentProgress
 from quizzes.models import QuizAttempt
 
@@ -211,6 +213,23 @@ def payments_list(request):
         "provider_filter": provider_filter,
     }
     return render(request, "dashboard_admin/payments.html", context)
+
+
+@admin_required
+@require_POST
+def manual_payment_decision(request, payment_id, decision):
+    payment = get_object_or_404(Payment, pk=payment_id, provider="manual")
+    if payment.status != "initiated":
+        messages.warning(request, "Ce paiement manuel a déjà été traité.")
+    elif decision == "confirm":
+        mark_payment_success(payment)
+        messages.success(request, "Paiement manuel confirmé.")
+    elif decision == "reject":
+        mark_payment_failed(payment)
+        messages.info(request, "Paiement manuel refusé.")
+    else:
+        messages.error(request, "Action inconnue.")
+    return redirect("dashboard_admin:payments")
 
 
 @admin_required

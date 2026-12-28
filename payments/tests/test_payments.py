@@ -143,7 +143,7 @@ class WebhookSecurityTests(TestCase):
         session["pending_enrollment_id"] = self.enrollment.pk
         session.save()
 
-    def test_checkout_amount_not_taken_from_post(self):
+    def test_manual_checkout_amount_not_taken_from_post(self):
         """POSTing a fake amount must not change what we bill.
         Use an authenticated student: the one-shot signup session marker is
         consumed by the first checkout POST, so a Client-based second POST
@@ -154,15 +154,16 @@ class WebhookSecurityTests(TestCase):
         self.client.login(username=self.student.username, password="pass12345")
         resp = self.client.post(
             reverse("payments:checkout", args=[self.enrollment.pk]),
-            {"provider": "kkiapay", "amount": "1"})
+            {"provider": "manual", "amount": "1"})
     
-        # Redirection vers la page du widget KkiaPay
+        # Le dépôt manuel affiche les instructions de paiement.
         self.assertEqual(resp.status_code, 302)
-        self.assertIn("/payments/pay/kkiapay/", resp.url)
+        self.assertEqual(resp.url, reverse("payments:success", args=[self.enrollment.pk]))
     
         # Vérifier que le montant n'a pas été modifié par le POST
-        p = Payment.objects.filter(enrollment=self.enrollment).first()
+        p = Payment.objects.filter(enrollment=self.enrollment, provider="manual").first()
         self.assertNotEqual(p.amount, Decimal("1"))
+        self.assertEqual(p.provider, "manual")
         # Le montant devrait être celui calculé par next_tranche_state
         self.assertEqual(p.amount, Decimal("10200"))
 

@@ -1,4 +1,4 @@
-# Blueprint Render — eCampus BBT
+# Configuration Render historique — Railway est désormais le déploiement principal.
 # Dashboard Render → New → Blueprint → choisir le dépôt.
 # Les valeurs `sync: false` sont demandées une fois dans le dashboard.
 # Base de données : Neon (externe). Coller l'URL de connexion Neon dans DATABASE_URL.
@@ -54,6 +54,10 @@ services:
         sync: false
       - key: FLUTTERWAVE_SECRET_HASH
         sync: false
+      - key: FEDAPAY_SECRET_KEY
+        sync: false
+      - key: FEDAPAY_ENVIRONMENT
+        value: sandbox
       # --- E-mail (SMTP OK sur instance payante ; ex. Brevo smtp-relay.brevo.com:587) ---
       - key: EMAIL_BACKEND
         value: django.core.mail.backends.smtp.EmailBackend
@@ -117,3 +121,13 @@ services:
           type: web
           name: ecampus-bbt
           envVarKey: FLUTTERWAVE_SECRET_KEY
+      - key: FEDAPAY_SECRET_KEY
+        fromService:
+          type: web
+          name: ecampus-bbt
+          envVarKey: FEDAPAY_SECRET_KEY
+      - key: FEDAPAY_ENVIRONMENT
+        fromService:
+          type: web
+          name: ecampus-bbt
+          envVarKey: FEDAPAY_ENVIRONMENT

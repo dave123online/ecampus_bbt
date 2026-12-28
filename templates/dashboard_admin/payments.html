@@ -22,8 +22,10 @@
       <label>Mode :</label>
       <select name="provider" onchange="this.form.submit()">
         <option value="all" {% if provider_filter == 'all' %}selected{% endif %}>Tous</option>
-        <option value="kkiapay" {% if provider_filter == 'kkiapay' %}selected{% endif %}>KkiaPay</option>
-        <option value="flutterwave" {% if provider_filter == 'flutterwave' %}selected{% endif %}>Flutterwave</option>
+        <option value="manual" {% if provider_filter == 'manual' %}selected{% endif %}>Dépôt manuel</option>
+        <option value="fedapay" {% if provider_filter == 'fedapay' %}selected{% endif %}>FedaPay</option>
+        <option value="kkiapay" {% if provider_filter == 'kkiapay' %}selected{% endif %}>KkiaPay (historique)</option>
+        <option value="flutterwave" {% if provider_filter == 'flutterwave' %}selected{% endif %}>Flutterwave (historique)</option>
       </select>
     </div>
   </form>
@@ -40,6 +42,7 @@
         <th>Montant</th>
         <th>Mode</th>
         <th>Statut</th>
+        <th>Action</th>
       </tr>
     </thead>
     <tbody>
@@ -54,7 +57,7 @@
         <td>{{ p.enrollment.plan.name }}</td>
         <td>{{ p.tranche_index }}</td>
         <td><strong>{{ p.amount }} {{ p.currency }}</strong></td>
-        <td>{{ p.provider }}</td>
+        <td>{{ p.get_provider_display }}</td>
         <td>
           {% if p.status == "success" %}
             <span class="admin-badge admin-badge-paid">Confirmé</span>
@@ -64,10 +67,22 @@
             <span class="admin-badge admin-badge-failed">Échoué</span>
           {% endif %}
         </td>
+        <td>
+          {% if p.provider == "manual" and p.status == "initiated" %}
+          <form method="post" action="{% url 'dashboard_admin:manual_payment_decision' p.pk 'confirm' %}" style="display:inline">
+            {% csrf_token %}
+            <button type="submit" class="btn btn-primary">Confirmer</button>
+          </form>
+          <form method="post" action="{% url 'dashboard_admin:manual_payment_decision' p.pk 'reject' %}" style="display:inline">
+            {% csrf_token %}
+            <button type="submit" class="btn btn-secondary">Refuser</button>
+          </form>
+          {% endif %}
+        </td>
       </tr>
       {% empty %}
       <tr>
-        <td colspan="7" class="admin-empty">Aucun paiement.</td>
+        <td colspan="8" class="admin-empty">Aucun paiement.</td>
       </tr>
       {% endfor %}
     </tbody>

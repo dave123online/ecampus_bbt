@@ -6,21 +6,26 @@
     <h1>🎉 Paiement confirmé !</h1>
     <p>Votre accès complet est actif : {{ enrollment.plan.notion_count }} notions vous attendent.</p>
     <a class="btn btn-primary" href="{% url 'progress:dashboard' %}">Commencer mes leçons</a>
-  {% elif enrollment.total_paid > 0 %}
-    <h1>Merci !</h1>
-    <p>Tranche enregistrée. Notions débloquées pour l'instant : <strong>{{ enrollment.paid_notion_count }}/{{ enrollment.plan.notion_count }}</strong>.</p>
-    {% if enrollment.remaining > 0 %}
-    <a class="btn btn-primary" href="{% url 'payments:checkout' enrollment.pk %}">Payer la tranche suivante ({{ enrollment.remaining }} {{ enrollment.plan.currency }})</a>
-    {% endif %}
-    <a class="btn btn-secondary" href="{% url 'progress:dashboard' %}">Aller à mon espace</a>
-  {% else %}
+  {% elif manual_payment %}
+    <h1>Dépôt Mobile Money à effectuer</h1>
+    <p>Effectuez le dépôt du montant exact, puis envoyez la capture d’écran de confirmation sur WhatsApp. Votre accès sera activé après vérification.</p>
+    <ul class="muted">
+      {% for account in deposit_accounts %}
+      <li><strong>{{ account.operator }}</strong> : {{ account.number }}<br>
+        Nom du compte : {{ account.account_name }}</li>
+      {% endfor %}
+      <li>Montant : <strong>{{ latest_payment.amount }} {{ latest_payment.currency }}</strong></li>
+    </ul>
+    <a class="btn btn-primary" href="{{ whatsapp_link }}" target="_blank" rel="noopener">
+      Envoyer la capture de paiement sur WhatsApp
+    </a>
+    <p class="muted">Référence à mentionner : {{ latest_payment.pk }}</p>
+    <a class="btn btn-secondary" href="{% url 'payments:checkout' enrollment.pk %}">Retour au paiement</a>
+  {% elif latest_payment and latest_payment.status == "initiated" %}
     <h1 id="pending-title">Paiement en cours de confirmation…</h1>
-    <p id="pending-text">Si votre transaction est validée côté opérateur, votre accès s'ouvrira automatiquement. Cette page se met à jour toute seule.</p>
+    <p id="pending-text">Si votre transaction par carte est validée, votre accès s'ouvrira automatiquement. Cette page se met à jour toute seule.</p>
     <a class="btn btn-secondary" href="{% url 'payments:checkout' enrollment.pk %}">Vérifier l'état</a>
-    {% if latest_payment and latest_payment.status == "initiated" %}
     <script>
-      // Server-side polling: our API re-verifies the tranche with the provider.
-      // No manual intervention needed — when confirmed, we reload to the success view.
       (function poll(){
         const checkUrl = "{% url 'payments:check_status' latest_payment.pk %}";
         fetch(checkUrl, {credentials:"same-origin"})
@@ -30,7 +35,17 @@
         setTimeout(poll, 5000);
       })();
     </script>
+  {% elif enrollment.total_paid > 0 %}
+    <h1>Merci !</h1>
+    <p>Tranche enregistrée. Notions débloquées pour l'instant : <strong>{{ enrollment.paid_notion_count }}/{{ enrollment.plan.notion_count }}</strong>.</p>
+    {% if enrollment.remaining > 0 %}
+    <a class="btn btn-primary" href="{% url 'payments:checkout' enrollment.pk %}">Payer la tranche suivante ({{ enrollment.remaining }} {{ enrollment.plan.currency }})</a>
     {% endif %}
+    <a class="btn btn-secondary" href="{% url 'progress:dashboard' %}">Aller à mon espace</a>
+  {% else %}
+    <h1 id="pending-title">Paiement en cours de confirmation…</h1>
+    <p id="pending-text">Si votre transaction par carte est validée, votre accès s'ouvrira automatiquement. Cette page se met à jour toute seule.</p>
+    <a class="btn btn-secondary" href="{% url 'payments:checkout' enrollment.pk %}">Vérifier l'état</a>
   {% endif %}
 </div>
 {% endblock %}

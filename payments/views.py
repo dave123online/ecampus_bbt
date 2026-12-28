@@ -1,6 +1,7 @@
 import json
 import logging
 import re
+from urllib.parse import quote
 
 from django.conf import settings
 from django.contrib import messages
@@ -79,11 +80,18 @@ def check_payment_status(request, payment_id):
     if payment.status == "success":
         return _json_response({"status": "success"})
 
+    if payment.provider == "manual":
+        return _json_response({"status": payment.status})
+
     if payment.provider == "flutterwave":
         tx_ref = f"flw-{payment.id}-{payment.verification_token}"
         verified = providers.flutterwave_verify(tx_ref)
         if verified is not None:
             mark_payment_success(verified, provider_ref=tx_ref)
+            return _json_response({"status": "success"})
+    elif payment.provider == "fedapay" and payment.provider_ref:
+        if providers.verify_fedapay_payment(payment, payment.provider_ref):
+            mark_payment_success(payment, provider_ref=payment.provider_ref)
             return _json_response({"status": "success"})
     elif payment.provider_ref:
         # KkiaPay : on ne peut re-vérifier que si l'id de transaction est connu
@@ -123,10 +131,10 @@ def checkout(request, enrollment_id):
         if provider == "full" and enrollment.total_paid == 0:
             amount = enrollment.plan.price
             tranche_index = 1
-            provider = request.POST.get("full_provider", "kkiapay")
-            if provider not in ("kkiapay", "flutterwave"):
-                provider = "kkiapay"
-        elif provider not in ("kkiapay", "flutterwave"):
+            provider = request.POST.get("full_provider", "manual")
+            if provider not in ("manual", "fedapay"):
+                provider = "manual"
+        elif provider not in ("manual", "fedapay"):
             error = "Moyen de paiement inconnu."
             provider = None
 
@@ -178,18 +186,39 @@ def checkout(request, enrollment_id):
         "amount": amount,
         "tranches_total": enrollment.plan.max_installments,
         "error": error,
-        "flutterwave_public_key": settings.FLUTTERWAVE_PUBLIC_KEY,
         "can_pay_full": can_pay_full,
         "full_price": enrollment.plan.price,
+        "deposit_accounts": settings.PAYMENT_DEPOSIT_ACCOUNTS,
     })
 
 
 def _start_provider_payment(request, payment, enrollment):
+    if payment.provider == "manual":
+        _touch_enrollment(enrollment.pk)
+        return redirect("payments:success", enrollment_id=enrollment.pk)
+
     student = enrollment.student
+    if payment.provider == "fedapay":
+        try:
+            link = providers.fedapay_initiate_payment(payment, student)
+        except RuntimeError as e:
+            logger.error("FedaPay initiate error: %s", e)
+            mark_payment_failed(payment)
+            messages.error(request, str(e))
+            return redirect("payments:checkout", enrollment_id=enrollment.pk)
+        except Exception:
+            logger.exception("FedaPay initiate failed (unexpected)")
+            mark_payment_failed(payment)
+            messages.error(request, "Le paiement par carte est momentanément indisponible.")
+            return redirect("payments:checkout", enrollment_id=enrollment.pk)
+        _touch_enrollment(enrollment.pk)
+        return redirect(link)
+
+    # Legacy providers remain available for existing transactions only.
     email = student.email or f"{student.username}@ecampus.local"
     name = student.first_name or student.username
     phone = student.phone_number
-    
+
     if payment.provider == "flutterwave":
         try:
             link = providers.flutterwave_initiate_payment(payment, email, name, phone)
@@ -207,6 +236,67 @@ def _start_provider_payment(request, payment, enrollment):
     
     # KkiaPay : le paiement se fait dans le widget JS officiel (page dédiée).
     return redirect("payments:kkiapay_pay", payment_id=payment.pk)
+
+
+@csrf_exempt
+def fedapay_callback(request, payment_id):
+    payment = (
+        Payment.objects
+        .filter(pk=payment_id, provider="fedapay")
+        .select_related("enrollment__student")
+        .first()
+    )
+    if payment is None:
+        return redirect("home")
+
+    enrollment = payment.enrollment
+    transaction_id = request.GET.get("id") or payment.provider_ref
+    if payment.status == "success":
+        _finalize_owner_session(request, enrollment)
+        return redirect("payments:success", enrollment_id=enrollment.pk)
+
+    if providers.verify_fedapay_payment(payment, transaction_id):
+        enrollment = mark_payment_success(payment, provider_ref=transaction_id)
+        _finalize_owner_session(request, enrollment)
+        return redirect("payments:success", enrollment_id=enrollment.pk)
+
+    if _checkout_owner_ok(request, enrollment):
+        messages.info(request, "Paiement en attente de confirmation par FedaPay.")
+    return redirect("payments:success", enrollment_id=enrollment.pk)
+
+
+@csrf_exempt
+@require_POST
+def fedapay_webhook(request):
+    try:
+        payload = json.loads(request.body.decode())
+    except (ValueError, UnicodeDecodeError):
+        return _json_response({"detail": "bad payload"}, 400)
+
+    event = payload.get("name") or payload.get("event")
+    if event and event not in ("transaction.approved", "transaction.updated"):
+        return _json_response({"detail": "ignored"})
+
+    data = payload.get("entity") or payload.get("data") or {}
+    if isinstance(data, dict):
+        data = data.get("transaction") or data.get("v1/transaction") or data
+    transaction_id = data.get("id") if isinstance(data, dict) else None
+    if not transaction_id:
+        return _json_response({"detail": "ignored"})
+
+    payment = (
+        Payment.objects
+        .filter(provider="fedapay", provider_ref=str(transaction_id))
+        .select_related("enrollment__student")
+        .first()
+    )
+    if payment is None:
+        return _json_response({"detail": "unknown transaction"})
+
+    if providers.verify_fedapay_payment(payment, transaction_id):
+        mark_payment_success(payment, provider_ref=str(transaction_id), raw=payload)
+        return _json_response({"detail": "ok"})
+    return _json_response({"detail": "unverified"}, 202)
 
 
 def kkiapay_pay(request, payment_id):
@@ -483,4 +573,23 @@ def success(request, enrollment_id):
     return render(request, "payments/success.html", {
         "enrollment": enrollment,
         "latest_payment": latest_payment,
+        "manual_payment": bool(
+            latest_payment
+            and latest_payment.provider == "manual"
+            and latest_payment.status == "initiated"
+        ),
+        "deposit_accounts": settings.PAYMENT_DEPOSIT_ACCOUNTS,
+        "whatsapp_link": _manual_payment_whatsapp_link(enrollment, latest_payment),
     })
+
+
+def _manual_payment_whatsapp_link(enrollment, payment):
+    if not payment or payment.provider != "manual" or payment.status != "initiated":
+        return ""
+    number = re.sub(r"\D", "", settings.PAYMENT_WHATSAPP_NUMBER)
+    message = (
+        f"Bonjour, je viens d'effectuer un dépôt Mobile Money pour {enrollment.plan.name}. "
+        f"Montant : {payment.amount} {payment.currency}. "
+        f"Référence paiement : {payment.pk}. Je vous envoie la capture de confirmation."
+    )
+    return f"https://wa.me/{number}?text={quote(message)}"

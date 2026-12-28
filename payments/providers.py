@@ -5,6 +5,7 @@ import hmac
 import logging
 import re
 from decimal import Decimal, InvalidOperation
+from urllib.parse import urlparse
 import requests
 from django.conf import settings
 from django.urls import reverse
@@ -38,6 +39,153 @@ def next_tranche_state(enrollment):
         return None, None
     tranches = compute_tranche_amounts(enrollment)
     return used + 1, tranches[used]
+
+
+# ---------------------------------------------------------------------------
+# FedaPay hosted card checkout
+# ---------------------------------------------------------------------------
+
+def _fedapay_headers():
+    return {
+        "Authorization": f"Bearer {settings.FEDAPAY_SECRET_KEY}",
+        "Accept": "application/json",
+        "Content-Type": "application/json",
+    }
+
+
+def _fedapay_data(response):
+    if not isinstance(response, dict):
+        return {}
+    return response.get("v1/transaction") or response.get("transaction") or response
+
+
+def fedapay_initiate_payment(payment, student):
+    if not settings.FEDAPAY_SECRET_KEY:
+        raise RuntimeError("Le paiement par carte est momentanément indisponible.")
+    if payment.amount != payment.amount.to_integral_value():
+        raise RuntimeError("Le montant en XOF doit être un nombre entier.")
+
+    base = settings.PLATFORM_BASE_URL.rstrip("/")
+    payload = {
+        "description": f"eCampus BBT - paiement {payment.pk}",
+        "amount": int(payment.amount),
+        "currency": {"iso": payment.currency},
+        "callback_url": base + reverse(
+            "payments:fedapay_callback", args=[payment.pk]
+        ),
+        "custom_metadata": {
+            "payment_id": payment.pk,
+            "verification_token": payment.verification_token,
+        },
+        "customer": {
+            "email": student.email or f"{student.username}@ecampus.local",
+            "firstname": student.first_name or student.username,
+            "lastname": student.last_name or "",
+        },
+    }
+    try:
+        response = requests.post(
+            f"{settings.FEDAPAY_BASE_URL}/transactions",
+            json=payload,
+            headers=_fedapay_headers(),
+            timeout=15,
+        )
+        response.raise_for_status()
+        transaction = _fedapay_data(response.json())
+        transaction_id = transaction.get("id")
+        if not transaction_id or not str(transaction_id).isdigit():
+            raise RuntimeError("Réponse FedaPay invalide.")
+
+        token_response = requests.post(
+            f"{settings.FEDAPAY_BASE_URL}/transactions/{transaction_id}/token",
+            headers=_fedapay_headers(),
+            timeout=15,
+        )
+        token_response.raise_for_status()
+        token_data = _fedapay_data(token_response.json())
+        payment_url = token_data.get("url")
+        parsed_url = urlparse(payment_url or "")
+        if (
+            not payment_url
+            or parsed_url.scheme != "https"
+            or not parsed_url.hostname
+            or (
+                parsed_url.hostname != "fedapay.com"
+                and not parsed_url.hostname.endswith(".fedapay.com")
+            )
+        ):
+            raise RuntimeError("Lien de paiement FedaPay invalide.")
+    except RuntimeError:
+        raise
+    except (requests.RequestException, ValueError, TypeError) as exc:
+        logger.exception("FedaPay initiate failed for payment=%s", payment.pk)
+        raise RuntimeError(
+            "Le paiement par carte est momentanément indisponible."
+        ) from exc
+
+    payment.provider_ref = str(transaction_id)
+    payment.save(update_fields=["provider_ref"])
+    return payment_url
+
+
+def fedapay_fetch_transaction(transaction_id):
+    if (
+        not settings.FEDAPAY_SECRET_KEY
+        or not transaction_id
+        or not str(transaction_id).isdigit()
+    ):
+        return None
+    try:
+        response = requests.get(
+            f"{settings.FEDAPAY_BASE_URL}/transactions/{transaction_id}",
+            headers=_fedapay_headers(),
+            timeout=15,
+        )
+        response.raise_for_status()
+        return _fedapay_data(response.json())
+    except (requests.RequestException, ValueError, TypeError):
+        logger.exception("FedaPay verification failed for transaction=%s", transaction_id)
+        return None
+
+
+def verify_fedapay_payment(payment, transaction_id):
+    """Confirm only the FedaPay transaction already assigned to this payment."""
+    if (
+        not transaction_id
+        or payment.provider != "fedapay"
+        or str(payment.provider_ref) != str(transaction_id)
+    ):
+        return False
+
+    transaction = fedapay_fetch_transaction(transaction_id)
+    if not transaction:
+        return False
+    if str(transaction.get("id", transaction_id)) != str(transaction_id):
+        return False
+    if str(transaction.get("status", "")).lower() != "approved":
+        return False
+
+    try:
+        if Decimal(str(transaction.get("amount"))) != payment.amount:
+            return False
+    except (InvalidOperation, ValueError, TypeError):
+        return False
+
+    currency = transaction.get("currency")
+    if isinstance(currency, dict):
+        currency = currency.get("iso")
+    if currency and str(currency).upper() != payment.currency.upper():
+        return False
+
+    metadata = transaction.get("custom_metadata") or transaction.get("metadata")
+    if isinstance(metadata, dict):
+        payment_id = metadata.get("payment_id")
+        token = metadata.get("verification_token")
+        if payment_id is not None and str(payment_id) != str(payment.pk):
+            return False
+        if token is not None and token != payment.verification_token:
+            return False
+    return True
 
 
 # ---------------------------------------------------------------------------

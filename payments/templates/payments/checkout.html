@@ -31,17 +31,17 @@
     </p>
     <div style="display: flex; flex-direction: column; gap: 8px;">
       <button type="submit" name="provider" value="full"
-              onclick="document.getElementById('id_full_provider').value='kkiapay'"
+              onclick="document.getElementById('id_full_provider').value='manual'"
               class="btn btn-primary" style="justify-content:center;">
-        📱 Tout payer — Mobile Money
+        📱 Tout payer — Dépôt MTN / Moov
       </button>
       <button type="submit" name="provider" value="full"
-              onclick="document.getElementById('id_full_provider').value='flutterwave'"
+              onclick="document.getElementById('id_full_provider').value='fedapay'"
               class="btn btn-secondary" style="justify-content:center;">
-        💳 Tout payer — Carte bancaire
+        💳 Tout payer — Carte (FedaPay)
       </button>
     </div>
-    <input type="hidden" name="full_provider" id="id_full_provider" value="kkiapay">
+    <input type="hidden" name="full_provider" id="id_full_provider" value="manual">
   </div>
 
   <hr style="border: none; border-top: 1px solid var(--border); margin: 24px 0;">
@@ -51,11 +51,11 @@
   {% endif %}
 
   <div class="payment-methods">
-    <button type="submit" name="provider" value="kkiapay" class="btn btn-primary">
-      📱 Payer {{ amount }} {{ enrollment.plan.currency }} avec Mobile Money (KkiaPay)
+    <button type="submit" name="provider" value="manual" class="btn btn-primary">
+      📱 Payer {{ amount }} {{ enrollment.plan.currency }} par dépôt MTN / Moov
     </button>
-    <button type="submit" name="provider" value="flutterwave" class="btn btn-secondary">
-      💳 Payer {{ amount }} {{ enrollment.plan.currency }} par carte (Flutterwave)
+    <button type="submit" name="provider" value="fedapay" class="btn btn-secondary">
+      💳 Payer {{ amount }} {{ enrollment.plan.currency }} par carte (FedaPay)
     </button>
   </div>
 </form>

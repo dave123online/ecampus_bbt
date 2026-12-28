@@ -213,7 +213,20 @@ def recheck_pending_payments(max_age_minutes=30):
 
     for payment in stale:
         try:
-            if payment.provider == "flutterwave":
+            if payment.provider == "manual":
+                unreachable += 1
+            elif payment.provider == "fedapay":
+                if payment.provider_ref and providers.verify_fedapay_payment(
+                    payment, payment.provider_ref
+                ):
+                    mark_payment_success(payment, provider_ref=payment.provider_ref)
+                    confirmed += 1
+                elif payment.created_at < timezone.now() - timedelta(hours=24):
+                    mark_payment_failed(payment)
+                    failed_count += 1
+                else:
+                    unreachable += 1
+            elif payment.provider == "flutterwave":
                 tx_ref = f"flw-{payment.id}-{payment.verification_token}"
                 verified = providers.flutterwave_verify(tx_ref)
 

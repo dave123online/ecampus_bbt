@@ -29,15 +29,21 @@ class KkiaPayWidgetFlowTest(TestCase):
         return self.client.post(
             reverse("payments:checkout", args=[self.enrollment.pk]), {"provider": "kkiapay"})
 
-    def test_checkout_redirects_to_widget_page(self):
+    def _legacy_payment(self):
+        return Payment.objects.create(
+            enrollment=self.enrollment,
+            provider="kkiapay",
+            amount=Decimal("10200"),
+            tranche_index=1,
+        )
+
+    def test_checkout_no_longer_starts_kkiapay(self):
         r = self._checkout()
-        payment = Payment.objects.get()
-        self.assertEqual(r.status_code, 302)
-        self.assertEqual(r.url, reverse("payments:kkiapay_pay", args=[payment.pk]))
+        self.assertEqual(r.status_code, 200)
+        self.assertFalse(Payment.objects.exists())
 
     def test_widget_page_exposes_public_config_only(self):
-        self._checkout()
-        payment = Payment.objects.get()
+        payment = self._legacy_payment()
         r = self.client.get(reverse("payments:kkiapay_pay", args=[payment.pk]))
         self.assertEqual(r.status_code, 200)
         cfg = r.context["widget"]
@@ -51,16 +57,14 @@ class KkiaPayWidgetFlowTest(TestCase):
         self.assertIn("cdn.kkiapay.me/k.js", body)
 
     def test_widget_page_requires_owner(self):
-        self._checkout()
-        payment = Payment.objects.get()
+        payment = self._legacy_payment()
         r = Client().get(reverse("payments:kkiapay_pay", args=[payment.pk]))
         self.assertEqual(r.status_code, 302)
         self.assertNotIn("kkiapay", r.url.split("/pay/")[0] if "/pay/" in r.url else r.url)
 
     @override_settings(KKIAPAY_PUBLIC_KEY="")
     def test_missing_public_key_fails_gracefully(self):
-        self._checkout()
-        payment = Payment.objects.get()
+        payment = self._legacy_payment()
         r = self.client.get(reverse("payments:kkiapay_pay", args=[payment.pk]))
         self.assertEqual(r.status_code, 302)
         payment.refresh_from_db()
@@ -68,8 +72,7 @@ class KkiaPayWidgetFlowTest(TestCase):
 
     @patch("payments.providers.requests.post")
     def test_callback_with_transaction_id_confirms_payment(self, mpost):
-        self._checkout()
-        payment = Payment.objects.get()
+        payment = self._legacy_payment()
         mpost.return_value = Mock(status_code=200, json=Mock(return_value={
             "status": "SUCCESS", "amount": int(payment.amount), "transactionId": "TXOK"}))
         r = self.client.get(

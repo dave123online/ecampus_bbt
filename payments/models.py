@@ -107,6 +107,8 @@ class Payment(models.Model):
     ]
 
     PROVIDER_CHOICES = [
+        ("manual", "Dépôt manuel (MTN / Moov)"),
+        ("fedapay", "FedaPay (carte bancaire)"),
         ("kkiapay", "KkiaPay (Mobile Money Bénin)"),
         ("flutterwave", "Flutterwave (carte internationale)"),
     ]

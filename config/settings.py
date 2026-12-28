@@ -33,10 +33,13 @@ ALLOWED_HOSTS = [
     for h in os.environ.get("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1").split(",")
     if h.strip()
 ]
-# Render injecte automatiquement le hostname public du service.
+# Les plateformes injectent le hostname public du service.
 _render_host = os.environ.get("RENDER_EXTERNAL_HOSTNAME")
 if _render_host and _render_host not in ALLOWED_HOSTS:
     ALLOWED_HOSTS.append(_render_host)
+_railway_host = os.environ.get("RAILWAY_PUBLIC_DOMAIN")
+if _railway_host and _railway_host not in ALLOWED_HOSTS:
+    ALLOWED_HOSTS.append(_railway_host)
 
 AUTH_USER_MODEL = "accounts.CustomUser"
 
@@ -88,7 +91,7 @@ TEMPLATES = [
 
 WSGI_APPLICATION = "config.wsgi.application"
 
-# Render fournit DATABASE_URL. Repli : variables DB_* (DJANGO_USE_POSTGRES=1) puis SQLite.
+# Railway fournit DATABASE_URL. Repli : variables DB_* (DJANGO_USE_POSTGRES=1) puis SQLite.
 _database_url = os.environ.get("DATABASE_URL")
 USE_POSTGRES = os.environ.get("DJANGO_USE_POSTGRES", "0") == "1"
 
@@ -96,8 +99,7 @@ if _database_url:
     import dj_database_url
 
     DATABASES = {
-        # conn_health_checks : Neon met le compute en veille (scale-to-zero) ; sans ça,
-        # la 1re requête après une pause peut tomber sur une connexion morte.
+        # conn_health_checks : détecte les connexions devenues invalides après une pause.
         "default": dj_database_url.parse(
             _database_url, conn_max_age=600, conn_health_checks=True
         ),
@@ -142,8 +144,8 @@ STORAGES = {
     },
 }
 
-# Médias protégés (PDF/audio). Sur Render : monter un Persistent Disk et
-# pointer MEDIA_ROOT dessus (ex. /var/data/media) — voir render.yaml.
+# Médias protégés (PDF/audio). Sur Railway, monter un volume (ex. /data)
+# et pointer MEDIA_ROOT dessus (ex. /data/media).
 MEDIA_ROOT = Path(os.environ.get("MEDIA_ROOT", BASE_DIR / "media"))
 
 LOGIN_URL = "accounts:login"
@@ -180,6 +182,33 @@ FLUTTERWAVE_PUBLIC_KEY = os.environ.get("FLUTTERWAVE_PUBLIC_KEY", "")
 FLUTTERWAVE_BASE_URL = os.environ.get("FLUTTERWAVE_BASE_URL", "https://api.flutterwave.com/v3")
 FLUTTERWAVE_SECRET_HASH = os.environ.get("FLUTTERWAVE_SECRET_HASH", "")
 
+# FedaPay hosted card checkout.
+FEDAPAY_SECRET_KEY = os.environ.get("FEDAPAY_SECRET_KEY", "")
+FEDAPAY_ENVIRONMENT = os.environ.get("FEDAPAY_ENVIRONMENT", "sandbox").lower()
+FEDAPAY_BASE_URL = os.environ.get(
+    "FEDAPAY_BASE_URL",
+    "https://sandbox-api.fedapay.com/v1"
+    if FEDAPAY_ENVIRONMENT == "sandbox"
+    else "https://api.fedapay.com/v1",
+).rstrip("/")
+
+# Manual Mobile Money deposits (kept configurable for deployment).
+PAYMENT_DEPOSIT_ACCOUNTS = [
+    {
+        "operator": "MTN MoMo",
+        "number": os.environ.get("PAYMENT_MTN_NUMBER", "0153714757"),
+        "account_name": "KOBA Lawin Konan Edouard",
+    },
+    {
+        "operator": "Moov Money",
+        "number": os.environ.get("PAYMENT_MOOV_NUMBER", "0195371832"),
+        "account_name": "KOBA Lawin Konan Edouard",
+    },
+]
+PAYMENT_WHATSAPP_NUMBER = os.environ.get(
+    "PAYMENT_WHATSAPP_NUMBER", "+2290197619263"
+)
+
 # KkiaPay — 3 clés (dashboard → Développeurs → Clés d'API) :
 #   public  = widget JS (côté navigateur)
 #   private + secret = API serveur de vérification des transactions
@@ -198,6 +227,11 @@ KKIAPAY_BASE_URL = os.environ.get(
 PLATFORM_BASE_URL = (
     os.environ.get("PLATFORM_BASE_URL")
     or os.environ.get("RENDER_EXTERNAL_URL")
+    or (
+        f"https://{_railway_host}"
+        if _railway_host
+        else None
+    )
     or "http://127.0.0.1:8000"
 ).rstrip("/")
 
