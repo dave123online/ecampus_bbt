@@ -91,20 +91,12 @@ TEMPLATES = [
 
 WSGI_APPLICATION = "config.wsgi.application"
 
-# Railway fournit DATABASE_URL. Repli : variables DB_* (DJANGO_USE_POSTGRES=1) puis SQLite.
+# DATABASE_URL est pratique sur Railway/Render. Sur les hébergeurs qui fournissent
+# séparément les paramètres PostgreSQL, DJANGO_USE_POSTGRES=1 sélectionne DB_* en priorité.
 _database_url = os.environ.get("DATABASE_URL")
 USE_POSTGRES = os.environ.get("DJANGO_USE_POSTGRES", "0") == "1"
 
-if _database_url:
-    import dj_database_url
-
-    DATABASES = {
-        # conn_health_checks : détecte les connexions devenues invalides après une pause.
-        "default": dj_database_url.parse(
-            _database_url, conn_max_age=600, conn_health_checks=True
-        ),
-    }
-elif USE_POSTGRES:
+if USE_POSTGRES:
     DATABASES = {
         "default": {
             "ENGINE": "django.db.backends.postgresql",
@@ -114,6 +106,15 @@ elif USE_POSTGRES:
             "HOST": os.environ.get("DB_HOST", "localhost"),
             "PORT": os.environ.get("DB_PORT", "5432"),
         }
+    }
+elif _database_url:
+    import dj_database_url
+
+    DATABASES = {
+        # conn_health_checks : détecte les connexions devenues invalides après une pause.
+        "default": dj_database_url.parse(
+            _database_url, conn_max_age=600, conn_health_checks=True
+        ),
     }
 else:
     DATABASES = {

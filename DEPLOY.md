@@ -1,5 +1,21 @@
 # Déploiement Railway — eCampus BBT
 
+## Déploiement sur Alwaysdata
+1. Créer un site Python et utiliser le fichier WSGI du dépôt (`wsgi.py`). Installer les
+   dépendances du dépôt dans l'environnement Python du site avec `pip install -r requirements.txt`.
+2. Créer une base PostgreSQL dans Alwaysdata et définir ces variables d'environnement sur le site :
+   `DJANGO_USE_POSTGRES=1`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_HOST` et `DB_PORT`,
+   en reprenant exactement les informations affichées pour cette base.
+   Avec `DJANGO_USE_POSTGRES=1`, ces paramètres sont prioritaires sur `DATABASE_URL`;
+   ne configurez pas `DATABASE_URL` avec une valeur placeholder telle que `://`.
+3. Définir aussi `DJANGO_DEBUG=0`, une `DJANGO_SECRET_KEY` forte,
+   `DJANGO_ALLOWED_HOSTS` avec le domaine du site et `PLATFORM_BASE_URL` avec son URL HTTPS.
+4. Depuis un terminal du site, depuis le dossier du projet et avec son environnement Python activé,
+   exécuter `python manage.py migrate --no-input` puis `python manage.py collectstatic --no-input`.
+   Configurer le site pour servir le fichier WSGI après ces commandes.
+5. Si les médias sont téléversés depuis `/admin/`, définir `MEDIA_ROOT` vers un emplacement persistant
+   et inscriptible du compte Alwaysdata. Vérifier également que cet emplacement est sauvegardé.
+
 ## 1. Créer le projet
 1. Connecter le dépôt GitHub à un nouveau projet Railway et créer un service web depuis le dépôt.
 2. Ajouter un service **PostgreSQL** au projet.
